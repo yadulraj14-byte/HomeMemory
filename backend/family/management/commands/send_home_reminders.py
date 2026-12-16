@@ -4,7 +4,8 @@ from datetime import timedelta
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from family.models import Maintenance, Asset, Notification
+from family.models import Asset
+from family.notification_services import generate_maintenance_notifications
 from family.views import sync_asset_warranty_notifications
 from users.models import User
 
@@ -40,74 +41,11 @@ class Command(BaseCommand):
 
         
     def generate_maintenance_reminders(self, today, family_id=None):
-        reminder_days = {
-            30: '30_days',
-            7: '7_days',
-            3: '3_days',
-            1: '1_day',
-            0: 'due_today',
-        }
-
-        tasks = Maintenance.objects.filter(
-            status__in=['pending', 'in_progress']
+        result = generate_maintenance_notifications(
+            family_id=family_id,
+            today=today,
         )
-        
-        if family_id is not None:
-            tasks = tasks.filter(family_id=family_id)
-
-        tasks = tasks.select_related('family', 'asset', 'asset__owner')
-
-        created_count = 0
-
-        for task in tasks:
-            days_until_due = (task.due_date - today).days
-
-            if days_until_due in reminder_days:
-                stage = reminder_days[days_until_due]
-            elif days_until_due < 0:
-                stage = 'overdue'
-            else:
-                continue
-
-            if task.asset.ownership_type == 'shared':
-                recipients = User.objects.filter(family=task.family)
-            elif task.asset.owner:
-                recipients = User.objects.filter(id=task.asset.owner_id)
-            else:
-                continue
-
-            title = f'Maintenance Reminder: {task.title}'
-
-            if stage == 'overdue':
-                message = (
-                    f'{task.title} was due on {task.due_date} '
-                    'and is still incomplete.'
-                )
-            elif stage == 'due_today':
-                message = f'{task.title} is due today.'
-            else:
-                message = (
-                    f'{task.title} is due in {days_until_due} day(s), '
-                    f'on {task.due_date}.'
-                )
-
-            for recipient in recipients:
-                notification, created = Notification.objects.get_or_create(
-                    maintenance=task,
-                    recipient=recipient,
-                    reminder_stage=stage,
-                    defaults={
-                        'family': task.family,
-                        'title': title,
-                        'message': message,
-                        'notification_type': 'maintenance',
-                    },
-                )
-
-                if created:
-                    created_count += 1
-
-        return created_count
+        return result['notifications_created']
 
 
     

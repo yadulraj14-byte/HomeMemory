@@ -22,6 +22,11 @@ from .serializers import (
     FamilyInvitationSerializer,
     FamilyJoinRequestSerializer,
 )
+from .notification_services import (
+    create_maintenance_notification_safely,
+    generate_maintenance_notifications,
+    get_maintenance_recipients,
+)
 
 
 def _build_warranty_notification_spec(asset, today=None):
@@ -306,22 +311,28 @@ class FamilyJoinRequestCreateView(generics.GenericAPIView):
                 'error': 'Invalid, expired, or inactive invitation code.'
             }, status=400)
 
-        existing_request = FamilyJoinRequest.objects.filter(
-            family=invitation.family,
-            user=user,
-            status='pending'
-        ).exists()
+        try:
+            with transaction.atomic():
+                existing_request = FamilyJoinRequest.objects.filter(
+                    family=invitation.family,
+                    user=user,
+                    status='pending'
+                ).exists()
 
-        if existing_request:
+                if existing_request:
+                    return Response({
+                        'message': 'You already have a pending request for this family.'
+                    }, status=400)
+
+                join_request = FamilyJoinRequest.objects.create(
+                    family=invitation.family,
+                    user=user,
+                    invitation=invitation
+                )
+        except IntegrityError:
             return Response({
                 'message': 'You already have a pending request for this family.'
             }, status=400)
-
-        join_request = FamilyJoinRequest.objects.create(
-            family=invitation.family,
-            user=user,
-            invitation=invitation
-        )
 
         return Response(
             self.get_serializer(join_request).data,
@@ -346,7 +357,8 @@ class FamilyJoinRequestListView(generics.ListAPIView):
 
         return FamilyJoinRequest.objects.filter(
             family=user.family,
-            status='pending'
+            status='pending',
+            user__family__isnull=True,
         ).select_related('user', 'family').order_by('-requested_at')
 
 
@@ -698,28 +710,24 @@ class MaintenanceListCreateView(generics.ListCreateAPIView):
             created_by=user
         )
 
-        # Select who should receive the notification
-        if task.asset.ownership_type == 'personal':
-            recipients = [task.asset.owner] if task.asset.owner else []
-        else:
-            recipients = User.objects.filter(family=user.family)
+        # Select who should receive the notification inside the family
+        recipients = get_maintenance_recipients(task)
 
-        # Create an immediate notification
+        # Create an immediate notification safely
+        title = f'Maintenance Task Added: {task.title}'
+        message = (
+            f'{task.title} has been added for '
+            f'{task.asset.name}. '
+            f'Due date: {task.due_date}.'
+        )
         for recipient in recipients:
-            Notification.objects.get_or_create(
+            create_maintenance_notification_safely(
                 maintenance=task,
                 recipient=recipient,
                 reminder_stage='created',
-                defaults={
-                    'family': user.family,
-                    'title': f'Maintenance Task Added: {task.title}',
-                    'message': (
-                        f'{task.title} has been added for '
-                        f'{task.asset.name}. '
-                        f'Due date: {task.due_date}.'
-                    ),
-                    'notification_type': 'maintenance',
-                }
+                family=user.family,
+                title=title,
+                message=message,
             )
 
 
@@ -1051,71 +1059,10 @@ class MaintenanceNotificationGenerateView(generics.GenericAPIView):
                 'message': 'You are not connected to a family yet.'
             })
 
-        today = timezone.localdate()
-
-        reminder_days = {
-            30: '30_days',
-            7: '7_days',
-            3: '3_days',
-            1: '1_day',
-            0: 'due_today',
-        }
-
-        tasks = Maintenance.objects.filter(
-            family=user.family,
-            status__in=['pending', 'in_progress']
-        ).select_related('asset', 'asset__owner')
-
-        created_count = 0
-
-        for task in tasks:
-            days_until_due = (task.due_date - today).days
-
-            if days_until_due in reminder_days:
-                stage = reminder_days[days_until_due]
-            elif days_until_due < 0:
-                stage = 'overdue'
-            else:
-                continue
-
-            if task.asset.ownership_type == 'personal':
-                recipients = [task.asset.owner] if task.asset.owner else []
-            else:
-                recipients = User.objects.filter(family=task.family)
-
-            title = f'Maintenance Reminder: {task.title}'
-
-            if stage == 'overdue':
-                message = (
-                    f'{task.title} was due on {task.due_date} '
-                    'and is still incomplete.'
-                )
-            elif stage == 'due_today':
-                message = f'{task.title} is due today.'
-            else:
-                message = (
-                    f'{task.title} is due in {days_until_due} day(s), '
-                    f'on {task.due_date}.'
-                )
-
-            for recipient in recipients:
-                notification, created = Notification.objects.get_or_create(
-                    maintenance=task,
-                    recipient=recipient,
-                    reminder_stage=stage,
-                    defaults={
-                        'family': task.family,
-                        'title': title,
-                        'message': message,
-                        'notification_type': 'maintenance',
-                    }
-                )
-
-                if created:
-                    created_count += 1
+        result = generate_maintenance_notifications(family_id=user.family_id)
 
         return Response({
             'message': 'Maintenance reminder check completed.',
-            'tasks_checked': tasks.count(),
-            'notifications_created': created_count
+            'tasks_checked': result['tasks_checked'],
+            'notifications_created': result['notifications_created'],
         })
