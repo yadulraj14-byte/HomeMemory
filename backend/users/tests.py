@@ -1,6 +1,9 @@
 from datetime import timedelta
+import io
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
+from PIL import Image
 from rest_framework import status
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
@@ -34,6 +37,7 @@ class RegistrationTests(APITestCase):
         res = self.client.post('/api/register/', payload, format='json')
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
         self.assertNotIn('password', res.data)
+        self.assertNotIn('profile_picture', res.data)
         self.assertEqual(res.data['email'], 'meera.nair@example.com')
 
         created_user = User.objects.get(username='new_home_member')
@@ -237,6 +241,60 @@ class RegistrationTests(APITestCase):
             res = self.client.post('/api/register/', payload, format='json')
             self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
 
+        self.assertEqual(User.objects.count(), initial_count)
+
+    def test_unsupported_profile_picture_json_field_rejected(self):
+        initial_count = User.objects.count()
+        for value in ('avatar.png', None):
+            res = self.client.post(
+                '/api/register/',
+                {
+                    'username': 'pic_json_user',
+                    'email': 'picjson@example.com',
+                    'password': 'StrongPassword123!',
+                    'family_role': 'son',
+                    'profile_picture': value,
+                },
+                format='json',
+            )
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertIn('profile_picture', res.data)
+            self.assertEqual(
+                [str(err) for err in res.data['profile_picture']],
+                ['This field cannot be set during registration.'],
+            )
+
+        self.assertFalse(User.objects.filter(username='pic_json_user').exists())
+        self.assertEqual(User.objects.count(), initial_count)
+
+    def test_multipart_profile_picture_upload_rejected(self):
+        initial_count = User.objects.count()
+        buffer = io.BytesIO()
+        Image.new('RGB', (4, 4), color='blue').save(buffer, format='PNG')
+        upload = SimpleUploadedFile(
+            'avatar.png',
+            buffer.getvalue(),
+            content_type='image/png',
+        )
+
+        res = self.client.post(
+            '/api/register/',
+            {
+                'username': 'pic_multipart_user',
+                'email': 'picmultipart@example.com',
+                'password': 'StrongPassword123!',
+                'family_role': 'daughter',
+                'profile_picture': upload,
+            },
+            format='multipart',
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('profile_picture', res.data)
+        self.assertEqual(
+            [str(err) for err in res.data['profile_picture']],
+            ['This field cannot be set during registration.'],
+        )
+        self.assertFalse(User.objects.filter(username='pic_multipart_user').exists())
         self.assertEqual(User.objects.count(), initial_count)
 
 

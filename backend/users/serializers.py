@@ -16,7 +16,6 @@ ALLOWED_REGISTER_FIELDS = {
     'password',
     'phone',
     'family_role',
-    'profile_picture',
 }
 TEXT_REGISTER_FIELDS = {
     'username',
@@ -72,7 +71,6 @@ class RegisterSerializer(serializers.ModelSerializer):
             'password',
             'phone',
             'family_role',
-            'profile_picture',
         ]
 
     def validate_email(self, value):

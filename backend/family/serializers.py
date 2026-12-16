@@ -23,7 +23,6 @@ class FamilyMemberSerializer(serializers.ModelSerializer):
             'last_name',
             'family_role',
             'phone',
-            'profile_picture',
         ]
 
 
