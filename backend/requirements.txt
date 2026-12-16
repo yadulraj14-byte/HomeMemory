@@ -1,0 +1,8 @@
+# Direct runtime dependencies for the HomeMemory Django backend.
+# Transitive dependencies (asgiref, PyJWT, sqlparse, tzdata) are resolved automatically by pip.
+Django==6.1.2
+django-cors-headers==4.9.0
+djangorestframework==3.18.3
+djangorestframework-simplejwt==5.5.1
+pillow==12.3.0
+

@@ -1,0 +1,174 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+.register-page {
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 30px 16px;
+  background: #f3f5f9;
+  font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
+  box-sizing: border-box;
+}
+
+.register-card {
+  width: 100%;
+  max-width: 460px;
+  padding: 36px;
+  background: #ffffff;
+  border: 1px solid #edf0f5;
+  border-radius: 24px;
+  box-shadow: 0 15px 45px rgba(15, 23, 42, 0.05);
+  box-sizing: border-box;
+}
+
+.register-logo {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 20px;
+  border-radius: 12px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.register-card h1 {
+  margin: 0 0 8px;
+  color: #0f172a;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+}
+
+.register-subtitle {
+  margin: 0 0 24px;
+  color: #8b95a5;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.register-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.register-name-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.register-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.register-field label {
+  color: #1e293b;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.register-field input,
+.register-field select {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 13px;
+  border: 1px solid #edf0f5;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 14px;
+  box-sizing: border-box;
+  outline: none;
+  font-family: inherit;
+  transition: all 0.15s ease;
+}
+
+.register-field input:focus,
+.register-field select:focus {
+  border-color: #00ba88;
+  box-shadow: 0 0 0 3px rgba(0, 186, 136, 0.12);
+}
+
+.register-card form > button {
+  margin-top: 6px;
+  padding: 13px;
+  border: none;
+  border-radius: 12px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.register-card form > button:hover {
+  background: #1e293b;
+}
+
+.register-card form > button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.register-error {
+  margin: 0;
+  color: #ef4444;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.register-success {
+  margin: 0;
+  color: #00ba88;
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.register-footer {
+  margin: 22px 0 0;
+  color: #8b95a5;
+  text-align: center;
+  font-size: 13px;
+}
+
+.register-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #00ba88;
+  font-size: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.register-link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 480px) {
+  .register-page {
+    padding: 16px;
+  }
+
+  .register-card {
+    padding: 24px 18px;
+    border-radius: 18px;
+  }
+
+  .register-card h1 {
+    font-size: 22px;
+  }
+
+  .register-name-row {
+    grid-template-columns: 1fr;
+  }
+}
