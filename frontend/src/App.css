@@ -580,6 +580,11 @@ body {
   color: #b91c1c;
 }
 
+.hm-badge-neutral {
+  background: #f1f5f9;
+  color: #475569;
+}
+
 .hm-metric-footer {
   display: flex;
   align-items: center;
@@ -2073,6 +2078,14 @@ body {
 }
 
 .hm-warranty-alert-card {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 16px;
@@ -2084,6 +2097,12 @@ body {
 .hm-warranty-alert-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+}
+
+.hm-warranty-alert-card:focus-visible {
+  outline: 2px solid var(--hm-dark);
+  outline-offset: 2px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
 }
 
 .hm-warranty-alert-card.expired {
@@ -2126,6 +2145,88 @@ body {
   font-size: 11px;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+/* WARRANTIES SEARCH & STATUS FILTERS */
+.hm-warr-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.hm-warr-controls-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.hm-warr-search {
+  flex: 1 1 240px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.hm-warr-controls-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.hm-warr-result-count {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.hm-warr-clear-btn {
+  padding: 7px 12px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.hm-warr-filter-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hm-warr-filter-pill {
+  border: 1px solid var(--hm-border);
+  background: var(--hm-canvas);
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: var(--hm-radius-pill);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.hm-warr-filter-pill:hover {
+  border-color: #cbd5e1;
+  color: var(--hm-dark);
+}
+
+.hm-warr-filter-pill.active {
+  background: var(--hm-dark);
+  border-color: var(--hm-dark);
+  color: #ffffff;
+}
+
+.hm-warr-empty {
+  text-align: center;
+  padding: 36px 20px;
+  background: var(--hm-canvas);
+  border: 1px dashed #cbd5e1;
+  border-radius: 14px;
 }
 
 /* =========================================================
@@ -2450,6 +2551,12 @@ body {
 
   .hm-maint-group-add-btn {
     width: 100%;
+  }
+
+  .hm-warr-controls-meta {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
   }
 }
 

@@ -9,6 +9,35 @@ import './App.css';
 
 const VALID_ROUTES = new Set(['/', '/login', '/register', '/dashboard']);
 
+const VALID_DASHBOARD_PAGES = new Set([
+  'Overview',
+  'Family',
+  'My assets',
+  'Maintenance',
+  'Expenses',
+  'Warranties',
+  'Notifications',
+]);
+
+const VALID_WARRANTY_FILTERS = new Set([
+  'all',
+  'active',
+  'expiring_soon',
+  'expired',
+  'no_date',
+]);
+
+const normalizeDashboardHistoryState = (state) => {
+  const rawPage = state?.hmPage;
+  const hmPage = VALID_DASHBOARD_PAGES.has(rawPage) ? rawPage : 'Overview';
+  const rawStatus = state?.hmWarrantyStatus;
+  const hmWarrantyStatus =
+    hmPage === 'Warranties' && VALID_WARRANTY_FILTERS.has(rawStatus)
+      ? rawStatus
+      : null;
+  return { hmPage, hmWarrantyStatus };
+};
+
 const EXPENSE_CATEGORY_META = {
   utilities: { label: 'Utilities', icon: '⚡', className: 'hm-exp-cat-utilities' },
   groceries: { label: 'Groceries', icon: '🛒', className: 'hm-exp-cat-groceries' },
@@ -213,6 +242,7 @@ function App() {
     cost: '',
   });
   const [maintenanceSaving, setMaintenanceSaving] = useState(false);
+  const [maintenanceFormError, setMaintenanceFormError] = useState('');
   const [editingMaintenance, setEditingMaintenance] = useState(null);
   const [editMaintenanceForm, setEditMaintenanceForm] = useState({
     asset: '',
@@ -250,6 +280,10 @@ function App() {
     description: '',
     paid_by: '',
   });
+  // Warranties
+  const [warrantySearch, setWarrantySearch] = useState('');
+  const [warrantyStatusFilter, setWarrantyStatusFilter] = useState('all');
+
   // Notifications
   const [notifications, setNotifications] = useState([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
@@ -274,6 +308,8 @@ function App() {
   const isLoggedInRef = useRef(isLoggedIn);
   const currentUserRef = useRef(currentUser);
   const currentPathRef = useRef(currentPath);
+  const pageRef = useRef(page);
+  const warrantyStatusFilterRef = useRef(warrantyStatusFilter);
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [confirmProcessing, setConfirmProcessing] = useState(false);
 
@@ -333,7 +369,9 @@ function App() {
     isLoggedInRef.current = isLoggedIn;
     currentUserRef.current = currentUser;
     currentPathRef.current = currentPath;
-  }, [isLoggedIn, currentUser, currentPath]);
+    pageRef.current = page;
+    warrantyStatusFilterRef.current = warrantyStatusFilter;
+  }, [isLoggedIn, currentUser, currentPath, page, warrantyStatusFilter]);
 
   // Authentication Check on Mount
   useEffect(() => {
@@ -399,12 +437,19 @@ function App() {
       due_date: '',
       cost: '',
     });
+    setMaintenanceFormError('');
     setShowAddMaintenance(true);
   }, []);
 
   const closeAddMaintenanceModal = useCallback(() => {
     setMaintenanceForm({ asset: '', title: '', description: '', due_date: '', cost: '' });
+    setMaintenanceFormError('');
     setShowAddMaintenance(false);
+  }, []);
+
+  const closeEditMaintenanceModal = useCallback(() => {
+    setMaintenanceFormError('');
+    setEditingMaintenance(null);
   }, []);
 
   const closeAddExpenseModal = useCallback(() => {
@@ -422,21 +467,97 @@ function App() {
   const navigateTo = useCallback((targetPath, { replace = false } = {}) => {
     const nextPath = normalizeRoute(targetPath);
     if (window.location.pathname !== nextPath) {
-      window.history[replace ? 'replaceState' : 'pushState']({}, '', nextPath);
+      const nextHistoryState =
+        nextPath === '/dashboard'
+          ? {
+            hmPage: pageRef.current,
+            hmWarrantyStatus:
+              pageRef.current === 'Warranties' ? warrantyStatusFilterRef.current : null,
+          }
+          : {};
+      window.history[replace ? 'replaceState' : 'pushState'](nextHistoryState, '', nextPath);
     }
     setCurrentPath(nextPath);
     setShowRegister(nextPath === '/register');
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
+  const openDashboardPage = useCallback(
+    (targetPage, { warrantyStatus, clearWarrantySearch = false } = {}) => {
+      const nextPage = VALID_DASHBOARD_PAGES.has(targetPage) ? targetPage : 'Overview';
+      const currentDashPage = pageRef.current;
+      const resolvedWarrantyStatus =
+        nextPage === 'Warranties' && VALID_WARRANTY_FILTERS.has(warrantyStatus)
+          ? warrantyStatus
+          : nextPage === 'Warranties'
+            ? warrantyStatusFilterRef.current
+            : null;
+
+      setIsSidebarOpen(false);
+      if (clearWarrantySearch) {
+        setWarrantySearch('');
+      }
+      if (nextPage === 'Warranties' && VALID_WARRANTY_FILTERS.has(warrantyStatus)) {
+        setWarrantyStatusFilter(warrantyStatus);
+        warrantyStatusFilterRef.current = warrantyStatus;
+      }
+
+      if (currentPathRef.current === '/dashboard') {
+        const currentHistory = window.history.state;
+        const isAlreadyAtTarget =
+          currentDashPage === nextPage &&
+          currentHistory?.hmPage === nextPage &&
+          (nextPage !== 'Warranties' || currentHistory?.hmWarrantyStatus === resolvedWarrantyStatus);
+
+        if (!isAlreadyAtTarget) {
+          if (!VALID_DASHBOARD_PAGES.has(currentHistory?.hmPage)) {
+            window.history.replaceState(
+              {
+                hmPage: currentDashPage,
+                hmWarrantyStatus:
+                  currentDashPage === 'Warranties' ? warrantyStatusFilterRef.current : null,
+              },
+              '',
+              '/dashboard'
+            );
+          }
+          window.history.pushState(
+            { hmPage: nextPage, hmWarrantyStatus: resolvedWarrantyStatus },
+            '',
+            '/dashboard'
+          );
+        }
+      }
+
+      if (currentDashPage !== nextPage) {
+        setPage(nextPage);
+        pageRef.current = nextPage;
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    },
+    []
+  );
+
   useEffect(() => {
-    const handlePopState = () => {
+    const handlePopState = (event) => {
       const nextPath = normalizeRoute(window.location.pathname);
       if (window.location.pathname !== nextPath) {
         window.history.replaceState({}, '', `${nextPath}${window.location.hash || ''}`);
       }
       setCurrentPath(nextPath);
       setShowRegister(nextPath === '/register');
+
+      if (nextPath === '/dashboard' && isLoggedInRef.current) {
+        const { hmPage, hmWarrantyStatus } = normalizeDashboardHistoryState(event.state);
+        setIsSidebarOpen(false);
+        setPage(hmPage);
+        pageRef.current = hmPage;
+        if (hmPage === 'Warranties' && hmWarrantyStatus) {
+          setWarrantyStatusFilter(hmWarrantyStatus);
+          warrantyStatusFilterRef.current = hmWarrantyStatus;
+        }
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -456,6 +577,20 @@ function App() {
       Promise.resolve().then(() => {
         if (!cancelled) navigateTo('/dashboard', { replace: true });
       });
+    } else if (
+      isLoggedIn &&
+      currentPath === '/dashboard' &&
+      !VALID_DASHBOARD_PAGES.has(window.history.state?.hmPage)
+    ) {
+      window.history.replaceState(
+        {
+          hmPage: pageRef.current,
+          hmWarrantyStatus:
+            pageRef.current === 'Warranties' ? warrantyStatusFilterRef.current : null,
+        },
+        '',
+        '/dashboard'
+      );
     }
     return () => {
       cancelled = true;
@@ -525,6 +660,7 @@ function App() {
       setCurrentUser(null);
       setIsSidebarOpen(false);
       setPage('Overview');
+      pageRef.current = 'Overview';
       setTopProductIndex(0);
       setSearch('');
       setSelectedMember('All');
@@ -536,6 +672,9 @@ function App() {
       setExpensePayerFilter('all');
       setExpenseSort('newest');
       setExpenseSaving(false);
+      setWarrantySearch('');
+      setWarrantyStatusFilter('all');
+      warrantyStatusFilterRef.current = 'all';
       setAssets([]);
       setFamilyMembers([]);
       setTasks([]);
@@ -549,7 +688,7 @@ function App() {
       closeAddAssetModal();
       setEditingAsset(null);
       closeAddMaintenanceModal();
-      setEditingMaintenance(null);
+      closeEditMaintenanceModal();
       closeAddExpenseModal();
       setEditingExpense(null);
       if (redirectToLogin) {
@@ -560,6 +699,7 @@ function App() {
       closeAddAssetModal,
       closeAddExpenseModal,
       closeAddMaintenanceModal,
+      closeEditMaintenanceModal,
       navigateTo,
     ]
   );
@@ -641,18 +781,18 @@ function App() {
           asset.category?.toLowerCase() === 'electronics'
             ? '💻'
             : asset.category?.toLowerCase() === 'appliances'
-            ? '🧊'
-            : asset.category?.toLowerCase() === 'furniture'
-            ? '🛋️'
-            : asset.category?.toLowerCase() === 'vehicles'
-            ? '🚗'
-            : '📦',
+              ? '🧊'
+              : asset.category?.toLowerCase() === 'furniture'
+                ? '🛋️'
+                : asset.category?.toLowerCase() === 'vehicles'
+                  ? '🚗'
+                  : '📦',
         warranty: asset.warranty_expiry
           ? new Date(asset.warranty_expiry + 'T00:00:00').toLocaleDateString('en-IN', {
-              day: '2-digit',
-              month: 'short',
-              year: 'numeric',
-            })
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          })
           : 'Not added',
       }));
 
@@ -707,10 +847,10 @@ function App() {
           asset: rawAssetName || 'Home asset',
           due: item.due_date
             ? new Date(item.due_date + 'T00:00:00').toLocaleDateString('en-IN', {
-                day: '2-digit',
-                month: 'short',
-                year: 'numeric',
-              })
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+            })
             : 'Not scheduled',
           status: item.status === 'in_progress'
             ? 'In Progress'
@@ -1046,7 +1186,7 @@ function App() {
     [filteredExpenses]
   );
 
-  
+
   // Warranty Status Calculations
   const warrantyStats = useMemo(() => {
     const next30Days = new Date(todayStart);
@@ -1081,6 +1221,88 @@ function App() {
   }, [assets, todayStart]);
 
   const activeWarrantiesCount = warrantyStats.activeCount;
+
+  const warrantyPageData = useMemo(() => {
+    const counts = {
+      all: assets.length,
+      active: 0,
+      expiring_soon: 0,
+      expired: 0,
+      no_date: 0,
+    };
+
+    const rows = assets.map((asset) => {
+      const expiry = asset.warrantyExpiry ? new Date(asset.warrantyExpiry + 'T00:00:00') : null;
+      const diffDays = expiry ? Math.ceil((expiry - todayStart) / (1000 * 60 * 60 * 24)) : null;
+
+      let statusKey = 'active';
+      let statusText = 'Active';
+      let statusClass = 'hm-badge-green';
+
+      if (!expiry) {
+        statusKey = 'no_date';
+        statusText = 'No Date Added';
+        statusClass = 'hm-badge-neutral';
+      } else if (diffDays < 0) {
+        statusKey = 'expired';
+        statusText = 'Expired';
+        statusClass = 'hm-badge-red';
+      } else if (diffDays <= 30) {
+        statusKey = 'expiring_soon';
+        statusText = 'Expiring Soon';
+        statusClass = 'hm-badge-amber';
+      }
+
+      counts[statusKey] += 1;
+
+      return {
+        asset,
+        diffDays,
+        statusKey,
+        statusText,
+        statusClass,
+      };
+    });
+
+    const query = warrantySearch.trim().toLowerCase();
+    const filteredRows = rows.filter(({ asset, statusKey }) => {
+      if (warrantyStatusFilter !== 'all' && statusKey !== warrantyStatusFilter) {
+        return false;
+      }
+      if (query) {
+        const nameMatch = (asset.name || '').toLowerCase().includes(query);
+        const brandMatch = (asset.brand || '').toLowerCase().includes(query);
+        if (!nameMatch && !brandMatch) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    return {
+      counts,
+      filteredRows,
+      hasActiveFilters: Boolean(query || warrantyStatusFilter !== 'all'),
+    };
+  }, [assets, todayStart, warrantySearch, warrantyStatusFilter]);
+
+  const updateWarrantyFilter = useCallback((nextStatus) => {
+    const validatedStatus = VALID_WARRANTY_FILTERS.has(nextStatus) ? nextStatus : 'all';
+    setWarrantyStatusFilter(validatedStatus);
+    warrantyStatusFilterRef.current = validatedStatus;
+    if (currentPathRef.current === '/dashboard' && pageRef.current === 'Warranties') {
+      window.history.replaceState(
+        { hmPage: 'Warranties', hmWarrantyStatus: validatedStatus },
+        '',
+        '/dashboard'
+      );
+    }
+  }, []);
+
+  const resetWarrantyFilters = () => {
+    setWarrantySearch('');
+    updateWarrantyFilter('all');
+  };
 
 
   // Asset Categories Count
@@ -1201,7 +1423,7 @@ function App() {
       if (!groupsMap.has(groupKey)) {
         const canAddTask = Boolean(
           assetObj &&
-            (assetObj.ownershipType === 'shared' || assetObj.ownerId === currentUser?.id)
+          (assetObj.ownershipType === 'shared' || assetObj.ownerId === currentUser?.id)
         );
         groupsMap.set(groupKey, {
           key: groupKey,
@@ -1418,7 +1640,7 @@ function App() {
     try {
       const canConvertAsset = Boolean(
         currentUser?.is_family_admin &&
-          (editingAsset.ownershipType === 'shared' || editingAsset.ownerId === currentUser?.id)
+        (editingAsset.ownershipType === 'shared' || editingAsset.ownerId === currentUser?.id)
       );
       const nextOwnershipType = canConvertAsset
         ? editAssetForm.ownership_type
@@ -1492,17 +1714,57 @@ function App() {
     });
   };
 
+  const NEGATIVE_MAINTENANCE_COST_MESSAGE =
+    'Estimated maintenance cost cannot be negative. Enter ₹0 or a positive amount, or leave it blank.';
+
+  const getMaintenanceErrorMessage = (error, fallbackMessage) => {
+    const costErrors = error?.response?.data?.cost;
+    if (Array.isArray(costErrors) || typeof costErrors === 'string') {
+      const joined = (Array.isArray(costErrors) ? costErrors.join(' ') : costErrors).toLowerCase();
+      if (joined.includes('greater than or equal to 0') || joined.includes('negative')) {
+        return NEGATIVE_MAINTENANCE_COST_MESSAGE;
+      }
+    }
+    return formatApiError(error, fallbackMessage);
+  };
+
+  const parseValidatedMaintenanceCost = (rawValue) => {
+    const trimmed = String(rawValue ?? '').trim();
+    if (trimmed === '') return { valid: true, cost: null };
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return { valid: false, cost: null };
+    }
+    return { valid: true, cost: parsed };
+  };
+
   // Maintenance Actions
   const handleCreateMaintenance = async (event) => {
     event.preventDefault();
+    setMaintenanceFormError('');
+
     if (!maintenanceForm.asset || !maintenanceForm.title.trim() || !maintenanceForm.due_date) {
+      const message = 'Please fill in Asset, Task Title, and Due Date.';
+      setMaintenanceFormError(message);
       showToast({
         type: 'warning',
         title: 'Required Fields Missing',
-        message: 'Please fill in Asset, Task Title, and Due Date.',
+        message,
       });
       return;
     }
+
+    const { valid: isCostValid, cost: parsedCost } = parseValidatedMaintenanceCost(maintenanceForm.cost);
+    if (!isCostValid) {
+      setMaintenanceFormError(NEGATIVE_MAINTENANCE_COST_MESSAGE);
+      showToast({
+        type: 'warning',
+        title: 'Invalid Estimated Cost',
+        message: NEGATIVE_MAINTENANCE_COST_MESSAGE,
+      });
+      return;
+    }
+
     setMaintenanceSaving(true);
     try {
       const payload = {
@@ -1510,7 +1772,7 @@ function App() {
         title: maintenanceForm.title.trim(),
         description: maintenanceForm.description.trim(),
         due_date: maintenanceForm.due_date,
-        cost: maintenanceForm.cost === '' ? null : Number(maintenanceForm.cost),
+        cost: parsedCost,
         status: 'pending',
       };
 
@@ -1524,10 +1786,12 @@ function App() {
       });
     } catch (error) {
       logSafeApiError('Error creating maintenance', error);
+      const message = getMaintenanceErrorMessage(error, 'Could not create maintenance task.');
+      setMaintenanceFormError(message);
       showToast({
         type: 'error',
         title: 'Could Not Create Task',
-        message: formatApiError(error, 'Could not create maintenance task.'),
+        message,
       });
     } finally {
       setMaintenanceSaving(false);
@@ -1535,6 +1799,7 @@ function App() {
   };
 
   const startEditingMaintenance = (task) => {
+    setMaintenanceFormError('');
     setEditingMaintenance(task);
     setEditMaintenanceForm({
       asset: task.assetId ? String(task.assetId) : '',
@@ -1549,14 +1814,30 @@ function App() {
   const handleUpdateMaintenance = async (event) => {
     event.preventDefault();
     if (!editingMaintenance) return;
+    setMaintenanceFormError('');
+
     if (!editMaintenanceForm.asset || !editMaintenanceForm.title.trim() || !editMaintenanceForm.due_date) {
+      const message = 'Please fill in Asset, Title, and Due Date.';
+      setMaintenanceFormError(message);
       showToast({
         type: 'warning',
         title: 'Required Fields Missing',
-        message: 'Please fill in Asset, Title, and Due Date.',
+        message,
       });
       return;
     }
+
+    const { valid: isCostValid, cost: parsedCost } = parseValidatedMaintenanceCost(editMaintenanceForm.cost);
+    if (!isCostValid) {
+      setMaintenanceFormError(NEGATIVE_MAINTENANCE_COST_MESSAGE);
+      showToast({
+        type: 'warning',
+        title: 'Invalid Estimated Cost',
+        message: NEGATIVE_MAINTENANCE_COST_MESSAGE,
+      });
+      return;
+    }
+
     setMaintenanceSaving(true);
     try {
       const payload = {
@@ -1564,12 +1845,12 @@ function App() {
         title: editMaintenanceForm.title.trim(),
         description: editMaintenanceForm.description.trim(),
         due_date: editMaintenanceForm.due_date,
-        cost: editMaintenanceForm.cost === '' ? null : Number(editMaintenanceForm.cost),
+        cost: parsedCost,
         status: editMaintenanceForm.status || 'pending',
       };
 
       await api.patch(`families/maintenance/${editingMaintenance.id}/`, payload);
-      setEditingMaintenance(null);
+      closeEditMaintenanceModal();
       await fetchMaintenance();
       showToast({
         type: 'success',
@@ -1578,10 +1859,12 @@ function App() {
       });
     } catch (error) {
       logSafeApiError('Error updating maintenance', error);
+      const message = getMaintenanceErrorMessage(error, 'Failed to update maintenance task.');
+      setMaintenanceFormError(message);
       showToast({
         type: 'error',
         title: 'Update Failed',
-        message: formatApiError(error, 'Failed to update maintenance task.'),
+        message,
       });
     } finally {
       setMaintenanceSaving(false);
@@ -1596,10 +1879,10 @@ function App() {
         prev.map((t) =>
           t.id === task.id
             ? {
-                ...t,
-                rawStatus: newStatus,
-                status: newStatus.charAt(0).toUpperCase() + newStatus.slice(1),
-              }
+              ...t,
+              rawStatus: newStatus,
+              status: newStatus.charAt(0).toUpperCase() + newStatus.slice(1),
+            }
             : t
         )
       );
@@ -2080,22 +2363,22 @@ function App() {
           </form>
           {joinMessage && <p style={{ fontSize: '13px', marginTop: '12px', color: '#16a34a' }}>{joinMessage}</p>}
           <div style={{ marginTop: '20px', textAlign: 'center' }}>
-  <button
-    type="button"
-    onClick={handleLogout}
-    style={{
-      background: '#ffffff',
-      color: '#64748b',
-      border: '1px solid #e2e8f0',
-      padding: '10px 20px',
-      borderRadius: '8px',
-      cursor: 'pointer',
-      width: '100%',
-    }}
-  >
-    Logout
-  </button>
-</div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              style={{
+                background: '#ffffff',
+                color: '#64748b',
+                border: '1px solid #e2e8f0',
+                padding: '10px 20px',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                width: '100%',
+              }}
+            >
+              Back
+            </button>
+          </div>
         </div>
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
         <ConfirmDialog
@@ -2130,10 +2413,10 @@ function App() {
     <div className="hm-outer-wrap">
       <div className="hm-app-container">
         {/* LEFT SIDEBAR */}
-       <aside className={`hm-sidebar-new ${isSidebarOpen ? 'sidebar-open' : ''}`}>
+        <aside className={`hm-sidebar-new ${isSidebarOpen ? 'sidebar-open' : ''}`}>
           <div>
             {/* Logo */}
-            <div className="hm-brand-row" onClick={() => setPage('Overview')}>
+            <div className="hm-brand-row" onClick={() => openDashboardPage('Overview')}>
               <div className="hm-brand-logo-icon">
                 <Icons.LogoHouse />
               </div>
@@ -2143,7 +2426,7 @@ function App() {
             </div>
 
             {/* Workspace Selector */}
-            <div className="hm-workspace-pill" onClick={() => setPage('Family')}>
+            <div className="hm-workspace-pill" onClick={() => openDashboardPage('Family')}>
               <div className="hm-workspace-left">
                 <div className="hm-workspace-avatar">{userInitial}</div>
                 <div className="hm-workspace-text">
@@ -2164,10 +2447,7 @@ function App() {
                 <button
                   key={item.name}
                   className={`hm-nav-btn ${page === item.name ? 'active' : ''}`}
-                  onClick={() => {
-                        setPage(item.name);
-                        setIsSidebarOpen(false);
-                      }}
+                  onClick={() => openDashboardPage(item.name)}
                 >
                   <span className="hm-nav-icon">{item.icon}</span>
                   <span>{item.name}</span>
@@ -2191,12 +2471,12 @@ function App() {
           </div>
         </aside>
         {isSidebarOpen && (
-        <button
-          className="hm-sidebar-overlay"
-          onClick={() => setIsSidebarOpen(false)}
-          aria-label="Close navigation menu"
-        />
-      )}
+          <button
+            className="hm-sidebar-overlay"
+            onClick={() => setIsSidebarOpen(false)}
+            aria-label="Close navigation menu"
+          />
+        )}
 
         {/* MAIN DISPLAY AREA */}
         <main className="hm-main-area">
@@ -2222,7 +2502,7 @@ function App() {
               <button
                 className="hm-bell-btn"
                 aria-label="Notifications"
-                onClick={() => setPage('Notifications')}
+                onClick={() => openDashboardPage('Notifications')}
               >
                 <Icons.Notifications />
                 {unreadNotificationsCount > 0 && <span className="hm-bell-dot" />}
@@ -2263,7 +2543,7 @@ function App() {
 
                     <div className="hm-analytics-cards">
                       {/* Card 1: Assets */}
-                      <div className="hm-card-white" onClick={() => setPage('My assets')} style={{ cursor: 'pointer' }}>
+                      <div className="hm-card-white" onClick={() => openDashboardPage('My assets')} style={{ cursor: 'pointer' }}>
                         <div>
                           <div className="hm-metric-top">
                             <div className="hm-metric-icon-wrap">
@@ -2291,7 +2571,7 @@ function App() {
                       </div>
 
                       {/* Card 2: Expenses */}
-                      <div className="hm-card-white" onClick={() => setPage('Expenses')} style={{ cursor: 'pointer' }}>
+                      <div className="hm-card-white" onClick={() => openDashboardPage('Expenses')} style={{ cursor: 'pointer' }}>
                         <div>
                           <div className="hm-metric-top">
                             <div className="hm-metric-icon-wrap">
@@ -2319,7 +2599,7 @@ function App() {
                       </div>
 
                       {/* Card 3: Tasks */}
-                      <div className="hm-card-white" onClick={() => setPage('Maintenance')} style={{ cursor: 'pointer' }}>
+                      <div className="hm-card-white" onClick={() => openDashboardPage('Maintenance')} style={{ cursor: 'pointer' }}>
                         <div>
                           <div className="hm-metric-top">
                             <div className="hm-metric-icon-wrap">
@@ -2349,7 +2629,7 @@ function App() {
                   </div>
 
                   {/* Right Column: Products availability */}
-                  <div className="hm-card-availability" onClick={() => setPage('Warranties')} style={{ cursor: 'pointer' }}>
+                  <div className="hm-card-availability" onClick={() => openDashboardPage('Warranties')} style={{ cursor: 'pointer' }}>
                     <div>
                       <div className="hm-avail-header">
                         <span className="hm-avail-title">Warranty coverage</span>
@@ -2393,10 +2673,19 @@ function App() {
                 {/* WARRANTY ALERT CARDS */}
                 <div className="hm-warranty-alert-grid">
 
-                  <div className="hm-warranty-alert-card expired">
+                  <button
+                    type="button"
+                    className="hm-warranty-alert-card expired"
+                    onClick={() =>
+                      openDashboardPage('Warranties', {
+                        warrantyStatus: 'expired',
+                        clearWarrantySearch: true,
+                      })
+                    }
+                  >
                     <div className="hm-warranty-alert-top">
                       <span>Expired Warranties</span>
-                      <span>⚠️</span>
+                      <span aria-hidden="true">⚠️</span>
                     </div>
                     <div className="hm-warranty-alert-count">
                       {warrantyStats.expiredCount}
@@ -2409,12 +2698,21 @@ function App() {
                         ? warrantyStats.expired.slice(0, 2).map((asset) => asset.name).join(' · ')
                         : 'No expired warranties'}
                     </div>
-                  </div>
+                  </button>
 
-                  <div className="hm-warranty-alert-card expiring">
+                  <button
+                    type="button"
+                    className="hm-warranty-alert-card expiring"
+                    onClick={() =>
+                      openDashboardPage('Warranties', {
+                        warrantyStatus: 'expiring_soon',
+                        clearWarrantySearch: true,
+                      })
+                    }
+                  >
                     <div className="hm-warranty-alert-top">
                       <span>Expiring Soon</span>
-                      <span>🛡️</span>
+                      <span aria-hidden="true">🛡️</span>
                     </div>
                     <div className="hm-warranty-alert-count">
                       {warrantyStats.expiringSoonCount}
@@ -2427,7 +2725,7 @@ function App() {
                         ? warrantyStats.expiringSoon.slice(0, 2).map((asset) => asset.name).join(' · ')
                         : 'No upcoming expirations'}
                     </div>
-                  </div>
+                  </button>
 
                 </div>
 
@@ -2437,7 +2735,7 @@ function App() {
                   <div className="hm-card-white">
                     <div className="hm-metric-top">
                       <span className="hm-avail-title">Assets by category</span>
-                      <span className="hm-metric-chevron" onClick={() => setPage('My assets')} style={{ cursor: 'pointer' }}>›</span>
+                      <span className="hm-metric-chevron" onClick={() => openDashboardPage('My assets')} style={{ cursor: 'pointer' }}>›</span>
                     </div>
 
                     <div className="hm-cat-chart-wrap">
@@ -2521,7 +2819,7 @@ function App() {
                         <span className="hm-dot hm-dot-gray" />
                         <span>Vehicles</span>
                       </div>
-                      
+
                       <div className="hm-cat-legend-item">
                         <span className="hm-dot hm-dot-green" />
                         <span>Other</span>
@@ -2533,7 +2831,7 @@ function App() {
                   <div className="hm-card-white">
                     <div className="hm-metric-top">
                       <span className="hm-avail-title">Maintenance Completion Rate</span>
-                      <span className="hm-metric-chevron" onClick={() => setPage('Maintenance')} style={{ cursor: 'pointer' }}>›</span>
+                      <span className="hm-metric-chevron" onClick={() => openDashboardPage('Maintenance')} style={{ cursor: 'pointer' }}>›</span>
                     </div>
 
                     <div className="hm-gauge-box">
@@ -2645,7 +2943,7 @@ function App() {
                       <span style={{ fontSize: '16px' }}>🤖</span>
                       <span className="hm-avail-title" style={{ fontSize: '15px' }}>AI Home Insights</span>
                     </div>
-                    
+
                   </div>
 
                   <div className="hm-insights-grid">
@@ -2700,20 +2998,20 @@ function App() {
                           const isExpiringSoon = expDate && !isExpired ? (expDate - todayStart) / (1000 * 60 * 60 * 24) <= 30 : false;
 
                           const statusText = !expDate
-                            ? 'No Warranty'
+                            ? 'No Date Added'
                             : isExpired
-                            ? 'Expired'
-                            : isExpiringSoon
-                            ? 'Expiring Soon'
-                            : 'Active';
+                              ? 'Expired'
+                              : isExpiringSoon
+                                ? 'Expiring Soon'
+                                : 'Active';
 
                           const statusClass = !expDate
-                            ? 'hm-badge-amber'
+                            ? 'hm-badge-neutral'
                             : isExpired
-                            ? 'hm-badge-red'
-                            : isExpiringSoon
-                            ? 'hm-badge-amber'
-                            : 'hm-badge-green';
+                              ? 'hm-badge-red'
+                              : isExpiringSoon
+                                ? 'hm-badge-amber'
+                                : 'hm-badge-green';
 
                           return (
                             <tr key={asset.id}>
@@ -2999,7 +3297,7 @@ function App() {
                   </div>
                 )}
 
-                                
+
 
                 {familyError && (
                   <div style={{ textAlign: 'center', padding: '24px', color: '#ef4444' }}>
@@ -3060,7 +3358,7 @@ function App() {
                             style={{ width: '100%', fontSize: '12px' }}
                             onClick={() => {
                               setSelectedMember(member.username);
-                              setPage('My assets');
+                              openDashboardPage('My assets');
                             }}
                           >
                             View Items
@@ -3092,42 +3390,42 @@ function App() {
                         const requestDateLabel =
                           parsedRequestDate && !Number.isNaN(parsedRequestDate.getTime())
                             ? parsedRequestDate.toLocaleDateString('en-IN', {
-                                day: '2-digit',
-                                month: 'short',
-                                year: 'numeric',
-                              })
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            })
                             : 'Recent';
 
                         return (
-                        <div
-                          key={req.id}
-                          className="hm-join-request-card"
-                        >
-                          <div>
-                            <strong style={{ fontSize: '13.5px', color: '#0f172a' }}>
-                              {req.first_name} {req.last_name} (@{req.username})
-                            </strong>
-                            <div style={{ fontSize: '12px', color: '#8b95a5' }}>
-                              Role: {req.family_role || 'member'} &bull; Requested on: {requestDateLabel}
+                          <div
+                            key={req.id}
+                            className="hm-join-request-card"
+                          >
+                            <div>
+                              <strong style={{ fontSize: '13.5px', color: '#0f172a' }}>
+                                {req.first_name} {req.last_name} (@{req.username})
+                              </strong>
+                              <div style={{ fontSize: '12px', color: '#8b95a5' }}>
+                                Role: {req.family_role || 'member'} &bull; Requested on: {requestDateLabel}
+                              </div>
+                            </div>
+                            <div className="hm-join-request-actions">
+                              <button
+                                className="hm-btn-emerald"
+                                style={{ padding: '6px 14px', fontSize: '12px' }}
+                                onClick={() => handleApproveRequest(req.id)}
+                              >
+                                Approve
+                              </button>
+                              <button
+                                className="hm-btn-secondary"
+                                style={{ padding: '6px 14px', fontSize: '12px', color: '#ef4444' }}
+                                onClick={() => handleRejectRequest(req.id)}
+                              >
+                                Reject
+                              </button>
                             </div>
                           </div>
-                          <div className="hm-join-request-actions">
-                            <button
-                              className="hm-btn-emerald"
-                              style={{ padding: '6px 14px', fontSize: '12px' }}
-                              onClick={() => handleApproveRequest(req.id)}
-                            >
-                              Approve
-                            </button>
-                            <button
-                              className="hm-btn-secondary"
-                              style={{ padding: '6px 14px', fontSize: '12px', color: '#ef4444' }}
-                              onClick={() => handleRejectRequest(req.id)}
-                            >
-                              Reject
-                            </button>
-                          </div>
-                        </div>
                         );
                       })}
                     </div>
@@ -3198,9 +3496,8 @@ function App() {
                       <button
                         key={filterItem.id}
                         type="button"
-                        className={`hm-maint-filter-pill ${
-                          maintStatusFilter === filterItem.id ? 'active' : ''
-                        }`}
+                        className={`hm-maint-filter-pill ${maintStatusFilter === filterItem.id ? 'active' : ''
+                          }`}
                         onClick={() => setMaintStatusFilter(filterItem.id)}
                       >
                         {filterItem.label}
@@ -3288,11 +3585,10 @@ function App() {
                                     </span>
                                   )}
                                   <span
-                                    className={`hm-badge-pill ${
-                                      assetObj?.ownershipType === 'shared'
-                                        ? 'hm-badge-green'
-                                        : 'hm-maint-owner-pill'
-                                    }`}
+                                    className={`hm-badge-pill ${assetObj?.ownershipType === 'shared'
+                                      ? 'hm-badge-green'
+                                      : 'hm-maint-owner-pill'
+                                      }`}
                                   >
                                     {ownershipLabel}
                                   </span>
@@ -3348,14 +3644,12 @@ function App() {
                                         aria-checked={task.rawStatus === 'completed'}
                                         aria-label={
                                           canManage
-                                            ? `Mark task ${task.title} as ${
-                                                task.rawStatus === 'completed' ? 'pending' : 'completed'
-                                              }`
+                                            ? `Mark task ${task.title} as ${task.rawStatus === 'completed' ? 'pending' : 'completed'
+                                            }`
                                             : `Task ${task.title} can only be updated by the personal asset owner`
                                         }
-                                        className={`hm-task-checkbox ${
-                                          task.rawStatus === 'completed' ? 'checked' : ''
-                                        }`}
+                                        className={`hm-task-checkbox ${task.rawStatus === 'completed' ? 'checked' : ''
+                                          }`}
                                         disabled={!canManage}
                                         style={
                                           !canManage
@@ -3376,9 +3670,8 @@ function App() {
 
                                       <div className="hm-maint-task-info">
                                         <div
-                                          className={`hm-maint-task-title ${
-                                            task.rawStatus === 'completed' ? 'is-completed' : ''
-                                          }`}
+                                          className={`hm-maint-task-title ${task.rawStatus === 'completed' ? 'is-completed' : ''
+                                            }`}
                                         >
                                           {task.title}
                                         </div>
@@ -3403,13 +3696,12 @@ function App() {
                                         <span className="hm-badge-pill hm-badge-red">Overdue</span>
                                       )}
                                       <span
-                                        className={`hm-badge-pill ${
-                                          task.rawStatus === 'completed'
-                                            ? 'hm-badge-green'
-                                            : task.rawStatus === 'in_progress'
-                                              ? 'hm-badge-blue'
-                                              : 'hm-badge-amber'
-                                        }`}
+                                        className={`hm-badge-pill ${task.rawStatus === 'completed'
+                                          ? 'hm-badge-green'
+                                          : task.rawStatus === 'in_progress'
+                                            ? 'hm-badge-blue'
+                                            : 'hm-badge-amber'
+                                          }`}
                                       >
                                         {task.status}
                                       </span>
@@ -3520,13 +3812,11 @@ function App() {
                     </strong>
                     <span className="hm-exp-summary-sub">
                       {isExpenseFilterActive
-                        ? `${filteredExpenses.length} of ${expenseSummary.totalCount} ${
-                            expenseSummary.totalCount === 1 ? 'record' : 'records'
-                          }`
+                        ? `${filteredExpenses.length} of ${expenseSummary.totalCount} ${expenseSummary.totalCount === 1 ? 'record' : 'records'
+                        }`
                         : expenseSummary.totalCount > 0
-                          ? `Across ${expenseSummary.totalCount} ${
-                              expenseSummary.totalCount === 1 ? 'entry' : 'entries'
-                            }`
+                          ? `Across ${expenseSummary.totalCount} ${expenseSummary.totalCount === 1 ? 'entry' : 'entries'
+                          }`
                           : 'No entries yet'}
                     </span>
                   </div>
@@ -3630,9 +3920,8 @@ function App() {
                       <button
                         key={catItem.id}
                         type="button"
-                        className={`hm-exp-filter-pill ${
-                          expenseCategoryFilter === catItem.id ? 'active' : ''
-                        }`}
+                        className={`hm-exp-filter-pill ${expenseCategoryFilter === catItem.id ? 'active' : ''
+                          }`}
                         onClick={() => setExpenseCategoryFilter(catItem.id)}
                       >
                         {catItem.label}
@@ -3862,65 +4151,173 @@ function App() {
                   </div>
                 </div>
 
-                <div className="hm-table-wrap">
-                  <table className="hm-clean-table">
-                    <thead>
-                      <tr>
-                        <th>PRODUCT</th>
-                        <th>BRAND</th>
-                        <th>EXPIRATION DATE</th>
-                        <th>DAYS REMAINING</th>
-                        <th>STATUS</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {assets.map((asset) => {
-                        const expiry = asset.warrantyExpiry ? new Date(asset.warrantyExpiry + 'T00:00:00') : null;
-                        const diffDays = expiry ? Math.ceil((expiry - todayStart) / (1000 * 60 * 60 * 24)) : null;
+                {assetsLoading && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}
+                  >
+                    Loading warranty information...
+                  </div>
+                )}
 
-                        const statusText = !expiry
-                          ? 'No Date Added'
-                          : diffDays < 0
-                          ? 'Expired'
-                          : diffDays <= 30
-                          ? 'Expiring Soon'
-                          : 'Active';
+                {!assetsLoading && assetsError && (
+                  <div
+                    role="alert"
+                    style={{ textAlign: 'center', padding: '24px', color: '#ef4444' }}
+                  >
+                    <p style={{ margin: '0 0 12px', fontWeight: 600 }}>
+                      {assetsError}
+                    </p>
+                    <button type="button" className="hm-btn-secondary" onClick={fetchAssets}>
+                      Retry
+                    </button>
+                  </div>
+                )}
 
-                        const statusClass = !expiry
-                          ? 'hm-badge-amber'
-                          : diffDays < 0
-                          ? 'hm-badge-red'
-                          : diffDays <= 30
-                          ? 'hm-badge-amber'
-                          : 'hm-badge-green';
+                {!assetsLoading && !assetsError && assets.length > 0 && (
+                  <div className="hm-warr-controls">
+                    <div className="hm-warr-controls-top">
+                      <div className="hm-search-bar hm-warr-search">
+                        <Icons.Search />
+                        <input
+                          id="warranty-search-input"
+                          name="warrantySearch"
+                          aria-label="Search warranties by product name or brand"
+                          value={warrantySearch}
+                          onChange={(e) => setWarrantySearch(e.target.value)}
+                          placeholder="Search by product or brand..."
+                        />
+                      </div>
 
+                      <div className="hm-warr-controls-meta">
+                        <span className="hm-warr-result-count">
+                          Showing {warrantyPageData.filteredRows.length} of {assets.length}{' '}
+                          {assets.length === 1 ? 'asset' : 'assets'}
+                        </span>
+                        {warrantyPageData.hasActiveFilters && (
+                          <button
+                            type="button"
+                            className="hm-btn-secondary hm-warr-clear-btn"
+                            onClick={resetWarrantyFilters}
+                          >
+                            Clear Filters
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div
+                      className="hm-warr-filter-pills"
+                      role="group"
+                      aria-label="Filter warranties by status"
+                    >
+                      {[
+                        { id: 'all', label: `All (${warrantyPageData.counts.all})` },
+                        { id: 'active', label: `Active (${warrantyPageData.counts.active})` },
+                        { id: 'expiring_soon', label: `Expiring Soon (${warrantyPageData.counts.expiring_soon})` },
+                        { id: 'expired', label: `Expired (${warrantyPageData.counts.expired})` },
+                        { id: 'no_date', label: `No Date Added (${warrantyPageData.counts.no_date})` },
+                      ].map((filterItem) => {
+                        const isActive = warrantyStatusFilter === filterItem.id;
                         return (
-                          <tr key={asset.id}>
-                            <td>
-                              <div className="hm-table-item-cell">
-                                <div className="hm-table-thumb">{asset.icon}</div>
-                                <strong>{asset.name}</strong>
-                              </div>
-                            </td>
-                            <td>{asset.brand || 'Unspecified'}</td>
-                            <td>{asset.warranty}</td>
-                            <td>{diffDays !== null ? (diffDays < 0 ? `${Math.abs(diffDays)} days ago` : `${diffDays} days`) : '—'}</td>
-                            <td>
-                              <span className={`hm-badge-pill ${statusClass}`}>{statusText}</span>
-                            </td>
-                          </tr>
+                          <button
+                            key={filterItem.id}
+                            type="button"
+                            aria-pressed={isActive}
+                            className={`hm-warr-filter-pill ${isActive ? 'active' : ''}`}
+                            onClick={() => updateWarrantyFilter(filterItem.id)}
+                          >
+                            {filterItem.label}
+                          </button>
                         );
                       })}
-                      {assets.length === 0 && (
+                    </div>
+                  </div>
+                )}
+
+                {!assetsLoading && !assetsError && assets.length === 0 && (
+                  <div className="hm-table-wrap">
+                    <table className="hm-clean-table">
+                      <thead>
+                        <tr>
+                          <th>PRODUCT</th>
+                          <th>BRAND</th>
+                          <th>EXPIRATION DATE</th>
+                          <th>DAYS REMAINING</th>
+                          <th>STATUS</th>
+                        </tr>
+                      </thead>
+                      <tbody>
                         <tr>
                           <td colSpan="5" style={{ textAlign: 'center', padding: '30px', color: '#94a3b8' }}>
                             No assets tracked yet. Add assets to monitor warranty expiration dates.
                           </td>
                         </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {!assetsLoading &&
+                  !assetsError &&
+                  assets.length > 0 &&
+                  warrantyPageData.filteredRows.length === 0 && (
+                    <div className="hm-warr-empty">
+                      <p style={{ margin: '0 0 12px', color: '#64748b', fontSize: '14px' }}>
+                        No warranties match your current search or filter.
+                      </p>
+                      <button
+                        type="button"
+                        className="hm-btn-secondary"
+                        onClick={resetWarrantyFilters}
+                      >
+                        Clear Filters
+                      </button>
+                    </div>
+                  )}
+
+                {!assetsLoading && !assetsError && warrantyPageData.filteredRows.length > 0 && (
+                  <div className="hm-table-wrap">
+                    <table className="hm-clean-table">
+                      <thead>
+                        <tr>
+                          <th>PRODUCT</th>
+                          <th>BRAND</th>
+                          <th>EXPIRATION DATE</th>
+                          <th>DAYS REMAINING</th>
+                          <th>STATUS</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {warrantyPageData.filteredRows.map(
+                          ({ asset, diffDays, statusText, statusClass }) => (
+                            <tr key={asset.id}>
+                              <td>
+                                <div className="hm-table-item-cell">
+                                  <div className="hm-table-thumb">{asset.icon}</div>
+                                  <strong>{asset.name}</strong>
+                                </div>
+                              </td>
+                              <td>{asset.brand || 'Unspecified'}</td>
+                              <td>{asset.warranty}</td>
+                              <td>
+                                {diffDays !== null
+                                  ? diffDays < 0
+                                    ? `${Math.abs(diffDays)} days ago`
+                                    : `${diffDays} days`
+                                  : '—'}
+                              </td>
+                              <td>
+                                <span className={`hm-badge-pill ${statusClass}`}>{statusText}</span>
+                              </td>
+                            </tr>
+                          )
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             ) : page === 'Notifications' ? (
               /* NOTIFICATIONS SUBPAGE */
@@ -4386,11 +4783,37 @@ function App() {
                   id="add-maint-cost"
                   name="cost"
                   type="number"
+                  min="0"
                   step="0.01"
                   value={maintenanceForm.cost}
-                  onChange={(e) => setMaintenanceForm({ ...maintenanceForm, cost: e.target.value })}
+                  aria-invalid={Boolean(maintenanceFormError)}
+                  aria-describedby={maintenanceFormError ? 'add-maint-cost-error' : undefined}
+                  onChange={(e) => {
+                    const nextCost = e.target.value;
+                    setMaintenanceForm({ ...maintenanceForm, cost: nextCost });
+                    const { valid } = parseValidatedMaintenanceCost(nextCost);
+                    if (!valid) {
+                      setMaintenanceFormError(NEGATIVE_MAINTENANCE_COST_MESSAGE);
+                    } else if (maintenanceFormError) {
+                      setMaintenanceFormError('');
+                    }
+                  }}
                   placeholder="e.g. 1500"
                 />
+                {maintenanceFormError && (
+                  <p
+                    id="add-maint-cost-error"
+                    role="alert"
+                    style={{
+                      margin: '6px 0 0',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      color: '#dc2626',
+                    }}
+                  >
+                    {maintenanceFormError}
+                  </p>
+                )}
               </div>
 
               <div className="hm-form-actions">
@@ -4408,7 +4831,7 @@ function App() {
 
       {/* POPUP MODAL: EDIT MAINTENANCE */}
       {editingMaintenance && (
-        <div className="hm-modal-backdrop" onClick={() => setEditingMaintenance(null)}>
+        <div className="hm-modal-backdrop" onClick={closeEditMaintenanceModal}>
           <div className="hm-modal-card" onClick={(e) => e.stopPropagation()}>
             <h3 className="hm-modal-title">Edit Maintenance Task</h3>
             <form onSubmit={handleUpdateMaintenance}>
@@ -4486,15 +4909,41 @@ function App() {
                   id="edit-maint-cost"
                   name="cost"
                   type="number"
+                  min="0"
                   step="0.01"
                   value={editMaintenanceForm.cost}
-                  onChange={(e) => setEditMaintenanceForm({ ...editMaintenanceForm, cost: e.target.value })}
+                  aria-invalid={Boolean(maintenanceFormError)}
+                  aria-describedby={maintenanceFormError ? 'edit-maint-cost-error' : undefined}
+                  onChange={(e) => {
+                    const nextCost = e.target.value;
+                    setEditMaintenanceForm({ ...editMaintenanceForm, cost: nextCost });
+                    const { valid } = parseValidatedMaintenanceCost(nextCost);
+                    if (!valid) {
+                      setMaintenanceFormError(NEGATIVE_MAINTENANCE_COST_MESSAGE);
+                    } else if (maintenanceFormError) {
+                      setMaintenanceFormError('');
+                    }
+                  }}
                   placeholder="e.g. 1500"
                 />
+                {maintenanceFormError && (
+                  <p
+                    id="edit-maint-cost-error"
+                    role="alert"
+                    style={{
+                      margin: '6px 0 0',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      color: '#dc2626',
+                    }}
+                  >
+                    {maintenanceFormError}
+                  </p>
+                )}
               </div>
 
               <div className="hm-form-actions">
-                <button type="button" className="hm-btn-secondary" onClick={() => setEditingMaintenance(null)}>
+                <button type="button" className="hm-btn-secondary" onClick={closeEditMaintenanceModal}>
                   Cancel
                 </button>
                 <button type="submit" className="hm-btn-primary" disabled={maintenanceSaving}>
