@@ -10,6 +10,9 @@ __pycache__/
 *.pyo
 *$py.class
 
+# Django collected static files
+staticfiles/
+
 # Frontend dependencies, builds, and Vite local generated files
 node_modules/
 dist/

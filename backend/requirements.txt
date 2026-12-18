@@ -6,3 +6,9 @@ djangorestframework==3.18.3
 djangorestframework-simplejwt==5.5.1
 pillow==12.3.0
 
+# Production server, static files, and PostgreSQL dependencies for Render
+dj-database-url==3.1.2
+gunicorn==27.0.1
+psycopg[binary]==3.3.10
+whitenoise==6.12.0
+
